@@ -1,6 +1,6 @@
 // Command orchestrator is a host-side HTTP server that boots Firecracker
-// microVMs on demand and drives celld inside them to start/stop
-// sandboxed workload containers ("cells").
+// microVMs on demand and drives vmdaemon inside them to start/stop
+// sandboxed workload containers.
 package main
 
 import (
@@ -273,8 +273,8 @@ func handleRestore(mgr *vm.Manager) http.HandlerFunc {
 }
 
 // handleProxy reverse-proxies to any port on a VM's guest IP - how a
-// customer's published cell port gets reached from outside. There is no
-// single fixed guest port once celld can run arbitrary cells.
+// customer's published container port gets reached from outside. There is no
+// single fixed guest port once vmdaemon can run arbitrary containers.
 func handleProxy(mgr *vm.Manager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

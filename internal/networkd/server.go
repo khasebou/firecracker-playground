@@ -9,7 +9,7 @@ import (
 
 // Serve listens on a Unix socket at socketPath and serves the slot
 // acquire/release API - the same "plain HTTP over a UDS" shape used for
-// the Firecracker API socket and celld's vsock listener elsewhere in this
+// the Firecracker API socket and vmdaemon's vsock listener elsewhere in this
 // project, just with a Unix socket instead of vsock since this is a
 // host-to-host call, not host-to-guest.
 func Serve(socketPath string, pool *Pool) error {

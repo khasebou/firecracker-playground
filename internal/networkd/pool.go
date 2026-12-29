@@ -60,7 +60,7 @@ func subnetFor(base uint32, idx int) (a, b net.IP, mask net.IPMask) {
 	return ai, bi, net.CIDRMask(30, 32)
 }
 
-func netnsName(i int) string    { return fmt.Sprintf("celld-net-%d", i) }
+func netnsName(i int) string    { return fmt.Sprintf("vm-net-%d", i) }
 func tapName(i int) string      { return fmt.Sprintf("fctap%d", i) }
 func vethRootName(i int) string { return fmt.Sprintf("vethr%d", i) }
 func vethSlotName(i int) string { return fmt.Sprintf("veths%d", i) }
@@ -75,7 +75,7 @@ type Pool struct {
 	free  []int
 }
 
-// New wires up n slots from scratch. Any stale celld-net-* namespaces from
+// New wires up n slots from scratch. Any stale vm-net-* namespaces from
 // a previous run are torn down first (same "stale leftover safety" reasoning
 // as the orchestrator removing a leftover socket file before Boot).
 func New(ctx context.Context, n int) (*Pool, error) {
@@ -223,7 +223,7 @@ func destroySlot(ctx context.Context, s *Slot) error {
 	return nil
 }
 
-// cleanupStale removes any celld-net-* namespace left over from a
+// cleanupStale removes any vm-net-* namespace left over from a
 // previous networkd run (e.g. it was killed rather than shut down
 // cleanly) before building a fresh pool.
 func cleanupStale(ctx context.Context) error {
@@ -233,7 +233,7 @@ func cleanupStale(ctx context.Context) error {
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		name := strings.Fields(line)
-		if len(name) == 0 || !strings.HasPrefix(name[0], "celld-net-") {
+		if len(name) == 0 || !strings.HasPrefix(name[0], "vm-net-") {
 			continue
 		}
 		_ = runIP(ctx, "netns", "delete", name[0])

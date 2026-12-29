@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/khasebou/firecracker-playground/internal/celldproto"
+	"github.com/khasebou/firecracker-playground/internal/vmdaemonproto"
 )
 
 // StartContainerRequest is what callers of Manager.StartContainer send -
@@ -30,18 +30,18 @@ type StartContainerRequest struct {
 // StartContainer acquires a free workload drive slot on vmID, PATCHes it
 // to the named catalog image (see internal/vm/workload.go - this is the
 // live "removable media" swap, no copy needed since the image is
-// read-only and can be shared across slots/VMs), then asks celld over
+// read-only and can be shared across slots/VMs), then asks vmdaemon over
 // vsock to start it. Any failure after acquiring the slot releases it
 // back, same rollback-on-failure shape as Boot.
-func (m *Manager) StartContainer(ctx context.Context, vmID string, req StartContainerRequest) (celldproto.ContainerInfo, error) {
+func (m *Manager) StartContainer(ctx context.Context, vmID string, req StartContainerRequest) (vmdaemonproto.ContainerInfo, error) {
 	v, ok := m.registry.Get(vmID)
 	if !ok {
-		return celldproto.ContainerInfo{}, ErrNotFound
+		return vmdaemonproto.ContainerInfo{}, ErrNotFound
 	}
 
 	slotIdx, err := v.slots.Acquire()
 	if err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("acquire workload drive slot: %w", err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("acquire workload drive slot: %w", err)
 	}
 	released := false
 	release := func() {
@@ -54,13 +54,13 @@ func (m *Manager) StartContainer(ctx context.Context, vmID string, req StartCont
 
 	imagePath := filepath.Join(m.cfg.WorkloadsDir, req.Workload+".ext4")
 	if _, err := os.Stat(imagePath); err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("%w: %q", ErrUnknownWorkload, req.Workload)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("%w: %q", ErrUnknownWorkload, req.Workload)
 	}
 	if err := m.patchWorkloadDrive(ctx, v, slotIdx, imagePath); err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("patch workload drive: %w", err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("patch workload drive: %w", err)
 	}
 
-	spec := celldproto.ContainerSpec{
+	spec := vmdaemonproto.ContainerSpec{
 		ID:             req.ID,
 		Device:         devicePathForSlot(slotIdx),
 		Cmd:            req.Cmd,
@@ -68,10 +68,10 @@ func (m *Manager) StartContainer(ctx context.Context, vmID string, req StartCont
 		MemoryMaxBytes: req.MemoryMaxBytes,
 		PidsMax:        req.PidsMax,
 	}
-	info, err := celldStartContainer(ctx, v.VsockPath, spec)
+	info, err := vmdaemonStartContainer(ctx, v.VsockPath, spec)
 	if err != nil {
 		_ = m.patchWorkloadDrive(context.Background(), v, slotIdx, m.cfg.WorkloadEmptyImage)
-		return celldproto.ContainerInfo{}, fmt.Errorf("celld start container: %w", err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("vmdaemon start container: %w", err)
 	}
 
 	v.containersMu.Lock()
@@ -82,9 +82,9 @@ func (m *Manager) StartContainer(ctx context.Context, vmID string, req StartCont
 	return info, nil
 }
 
-// StopContainer asks celld to stop the container, then PATCHes its drive
+// StopContainer asks vmdaemon to stop the container, then PATCHes its drive
 // slot back to the empty placeholder and releases it for reuse - whether
-// or not celld's stop call succeeded, so a misbehaving container can't
+// or not vmdaemon's stop call succeeded, so a misbehaving container can't
 // permanently pin a slot.
 func (m *Manager) StopContainer(ctx context.Context, vmID, containerID string) error {
 	v, ok := m.registry.Get(vmID)
@@ -102,46 +102,46 @@ func (m *Manager) StopContainer(ctx context.Context, vmID, containerID string) e
 		return ErrContainerNotFound
 	}
 
-	stopErr := celldStopContainer(ctx, v.VsockPath, containerID)
+	stopErr := vmdaemonStopContainer(ctx, v.VsockPath, containerID)
 	if err := m.patchWorkloadDrive(ctx, v, slotIdx, m.cfg.WorkloadEmptyImage); err != nil {
 		log.Printf("reset workload drive slot %d after stopping %s: %v", slotIdx, containerID, err)
 	}
 	v.slots.Release(slotIdx)
 
 	if stopErr != nil {
-		return fmt.Errorf("celld stop container: %w", stopErr)
+		return fmt.Errorf("vmdaemon stop container: %w", stopErr)
 	}
 	return nil
 }
 
-func celldStartContainer(ctx context.Context, vsockPath string, spec celldproto.ContainerSpec) (celldproto.ContainerInfo, error) {
+func vmdaemonStartContainer(ctx context.Context, vsockPath string, spec vmdaemonproto.ContainerSpec) (vmdaemonproto.ContainerInfo, error) {
 	body, err := json.Marshal(spec)
 	if err != nil {
-		return celldproto.ContainerInfo{}, err
+		return vmdaemonproto.ContainerInfo{}, err
 	}
-	client := newCelldHTTPClient(vsockPath)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://celld/containers", bytes.NewReader(body))
+	client := newVMDaemonHTTPClient(vsockPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://vmdaemon/containers", bytes.NewReader(body))
 	if err != nil {
-		return celldproto.ContainerInfo{}, err
+		return vmdaemonproto.ContainerInfo{}, err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return celldproto.ContainerInfo{}, err
+		return vmdaemonproto.ContainerInfo{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return celldproto.ContainerInfo{}, fmt.Errorf("status %d", resp.StatusCode)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("status %d", resp.StatusCode)
 	}
-	var info celldproto.ContainerInfo
+	var info vmdaemonproto.ContainerInfo
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
-		return celldproto.ContainerInfo{}, err
+		return vmdaemonproto.ContainerInfo{}, err
 	}
 	return info, nil
 }
 
-func celldStopContainer(ctx context.Context, vsockPath, id string) error {
-	client := newCelldHTTPClient(vsockPath)
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "http://celld/containers/"+id, nil)
+func vmdaemonStopContainer(ctx context.Context, vsockPath, id string) error {
+	client := newVMDaemonHTTPClient(vsockPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "http://vmdaemon/containers/"+id, nil)
 	if err != nil {
 		return err
 	}

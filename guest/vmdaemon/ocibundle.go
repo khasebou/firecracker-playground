@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/khasebou/firecracker-playground/internal/celldproto"
+	"github.com/khasebou/firecracker-playground/internal/vmdaemonproto"
 )
 
 // afVSOCK and eperm are the two raw numbers the seccomp profile below
@@ -13,16 +13,16 @@ import (
 // socket(2) call should return. Pulled in as plain constants rather than
 // syscall.AF_VSOCK/syscall.EPERM so this file reads standalone next to the
 // OCI spec JSON it's producing - these are spec values, not something
-// celld itself ever calls.
+// vmdaemon itself ever calls.
 const (
 	afVSOCK = 40
 	eperm   = 1
 )
 
 // Hand-rolled subset of the OCI runtime-spec config.json - just the
-// fields crun actually needs for what celld asks of it. Not a general
-// OCI library on purpose: celld only ever generates one shape of
-// container (a single process, no user namespace, sharing celld's own
+// fields crun actually needs for what vmdaemon asks of it. Not a general
+// OCI library on purpose: vmdaemon only ever generates one shape of
+// container (a single process, no user namespace, sharing vmdaemon's own
 // network namespace), so a full spec implementation would be dead
 // weight.
 type ociSpec struct {
@@ -85,7 +85,7 @@ type ociPids struct {
 }
 
 // ociSeccomp is the one security-critical piece of this spec: AF_VSOCK is
-// not network-namespace-scoped in Linux, so a cell sharing celld's netns
+// not network-namespace-scoped in Linux, so a container sharing vmdaemon's netns
 // could otherwise open a vsock socket straight to the host's control
 // channel regardless of any IP-level isolation. Everything else is
 // allowed by default - this is a narrow deny, not a general sandboxing
@@ -109,11 +109,11 @@ type ociSeccompArg struct {
 	Op    string `json:"op"`
 }
 
-// buildBundle writes config.json for one cell into bundleDir, rooted at
+// buildBundle writes config.json for one container into bundleDir, rooted at
 // rootfsDir. Deliberately omits a "network" namespace entry: that's what
-// makes the cell share celld's own netns and the VM's single guest IP
+// makes the container share vmdaemon's own netns and the VM's single guest IP
 // instead of getting its own.
-func buildBundle(bundleDir, rootfsDir string, spec celldproto.ContainerSpec) error {
+func buildBundle(bundleDir, rootfsDir string, spec vmdaemonproto.ContainerSpec) error {
 	memMax := spec.MemoryMaxBytes
 	if memMax == 0 {
 		memMax = defaultMemoryMaxBytes
@@ -147,7 +147,7 @@ func buildBundle(bundleDir, rootfsDir string, spec celldproto.ContainerSpec) err
 				Memory: &ociMemory{Limit: memMax},
 				Pids:   &ociPids{Limit: pidsMax},
 			},
-			CgroupsPath: "/celld/" + spec.ID,
+			CgroupsPath: "/vmdaemon/" + spec.ID,
 			Seccomp: &ociSeccomp{
 				DefaultAction: "SCMP_ACT_ALLOW",
 				Architectures: []string{"SCMP_ARCH_X86_64"},

@@ -10,16 +10,16 @@ import (
 
 	"github.com/mdlayher/vsock"
 
-	"github.com/khasebou/firecracker-playground/internal/celldproto"
+	"github.com/khasebou/firecracker-playground/internal/vmdaemonproto"
 )
 
-// serve is celld's PID-1 entrypoint: mount what guest/init used to mount
-// for echo plus what crun-managed cells additionally need (a writable
+// serve is vmdaemon's PID-1 entrypoint: mount what guest/init used to mount
+// for echo plus what crun-managed containers additionally need (a writable
 // /run for bundles/crun state, cgroup2 for crun's cgroup manager), start
 // reaping children, and serve the control API over vsock rather than the
 // tap network - so it stays reachable from the host regardless of
-// whatever a cell does to the guest's IP networking, and stays
-// unreachable *from* cells via the seccomp profile in ocibundle.go.
+// whatever a container does to the guest's IP networking, and stays
+// unreachable *from* containers via the seccomp profile in ocibundle.go.
 func serve() error {
 	if err := mountRuntimeDirs(); err != nil {
 		return err
@@ -27,7 +27,7 @@ func serve() error {
 	go reapChildren()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+celldproto.HealthPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+vmdaemonproto.HealthPath, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok"))
 	})
@@ -36,22 +36,22 @@ func serve() error {
 	mux.HandleFunc("DELETE /containers/{id}", handleStopContainer)
 	mux.HandleFunc("GET /containers/{id}/logs", handleContainerLogs)
 
-	ln, err := vsock.Listen(celldproto.VsockPort, nil)
+	ln, err := vsock.Listen(vmdaemonproto.VsockPort, nil)
 	if err != nil {
 		return err
 	}
 
 	if uptime, err := os.ReadFile("/proc/uptime"); err == nil {
-		log.Printf("celld: kernel uptime at listen = %ss", strings.Fields(string(uptime))[0])
+		log.Printf("vmdaemon: kernel uptime at listen = %ss", strings.Fields(string(uptime))[0])
 	}
-	log.Printf("celld: listening on vsock port %d", celldproto.VsockPort)
+	log.Printf("vmdaemon: listening on vsock port %d", vmdaemonproto.VsockPort)
 	return http.Serve(ln, mux)
 }
 
 // mountRuntimeDirs sets up the two filesystems crun needs that guest/init
 // doesn't already mount: a writable tmpfs at /run (bundles, crun's own
 // state directory - nothing here needs to survive a reboot) and cgroup2
-// at /sys/fs/cgroup (crun's cgroupfs manager creates cells' cgroups under
+// at /sys/fs/cgroup (crun's cgroupfs manager creates containers' cgroups under
 // whatever cgroupsPath each bundle specifies, see ocibundle.go).
 func mountRuntimeDirs() error {
 	if err := syscall.Mount("tmpfs", "/run", "tmpfs", 0, "mode=755"); err != nil {
@@ -60,14 +60,14 @@ func mountRuntimeDirs() error {
 	if err := os.MkdirAll(crunRoot, 0o755); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(cellsDir, 0o755); err != nil {
+	if err := os.MkdirAll(containersDir, 0o755); err != nil {
 		return err
 	}
 	return syscall.Mount("cgroup2", "/sys/fs/cgroup", "cgroup2", 0, "")
 }
 
 func handleStartContainer(w http.ResponseWriter, r *http.Request) {
-	var spec celldproto.ContainerSpec
+	var spec vmdaemonproto.ContainerSpec
 	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

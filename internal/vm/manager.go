@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/khasebou/firecracker-playground/internal/celldproto"
+	"github.com/khasebou/firecracker-playground/internal/vmdaemonproto"
 )
 
 // Config holds the paths and defaults the Manager needs to boot VMs.
@@ -94,7 +94,7 @@ func (r *rollback) run() {
 // Boot acquires a pre-wired network slot from networkd, spawns Firecracker
 // inside that slot's network namespace pointed at the shared read-only
 // rootfs template, configures it over its API socket, starts the
-// instance, and waits for celld to come up over vsock. Every resource
+// instance, and waits for vmdaemon to come up over vsock. Every resource
 // created along the way is registered with rb so any failure unwinds
 // cleanly - no leaked slots or sockets.
 func (m *Manager) Boot(ctx context.Context) (*VM, error) {
@@ -175,7 +175,7 @@ func (m *Manager) Boot(ctx context.Context) (*VM, error) {
 		return nil, fmt.Errorf("configure boot source: %w", err)
 	}
 
-	// Shared, read-only, never copied per VM: celld never writes to its
+	// Shared, read-only, never copied per VM: vmdaemon never writes to its
 	// own root filesystem at runtime (/run is a tmpfs it mounts itself,
 	// crun's state lives under that same tmpfs, cgroup2 is a pseudo-fs),
 	// so there's nothing a writable per-VM copy was ever buying. Sharing
@@ -217,7 +217,7 @@ func (m *Manager) Boot(ctx context.Context) (*VM, error) {
 	vsockPath := filepath.Join(vmDir, id+".vsock")
 	_ = os.Remove(vsockPath) // stale leftover safety, same reasoning as the api socket above
 	if err := putJSON(ctx, client, "/vsock", vsockDevice{
-		GuestCID: celldproto.GuestCID,
+		GuestCID: vmdaemonproto.GuestCID,
 		UdsPath:  vsockPath,
 	}); err != nil {
 		return nil, fmt.Errorf("configure vsock device: %w", err)
@@ -236,10 +236,10 @@ func (m *Manager) Boot(ctx context.Context) (*VM, error) {
 	}
 	logPhase(id, t0, "instance-start-acked") // vCPUs kicked off; guest kernel now running
 
-	if err := waitCelldHealthy(ctx, vsockPath); err != nil {
+	if err := waitVMDaemonHealthy(ctx, vsockPath); err != nil {
 		return nil, fmt.Errorf("guest did not become healthy: %w", err)
 	}
-	logPhase(id, t0, "guest-healthy") // kernel boot + init + celld's vsock listener, all done
+	logPhase(id, t0, "guest-healthy") // kernel boot + init + vmdaemon's vsock listener, all done
 
 	v := &VM{
 		ID:            id,

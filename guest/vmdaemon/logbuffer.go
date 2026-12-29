@@ -3,7 +3,7 @@ package main
 import "sync"
 
 // logBuffer captures a container's stdout/stderr, capped so a noisy or
-// malicious workload can't exhaust celld's memory. It's the only way to
+// malicious workload can't exhaust vmdaemon's memory. It's the only way to
 // see what happened inside a container: the guest's serial console
 // doesn't reach the host (Firecracker only forwards it to a real TTY, and
 // the orchestrator redirects Firecracker's stdout/stderr to a plain log

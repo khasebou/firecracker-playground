@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads a static crun binary into ./assets, the OCI runtime celld
+# Downloads a static crun binary into ./assets, the OCI runtime vmdaemon
 # shells out to for sandboxing containers (namespaces, cgroups,
 # pivot_root, seccomp) rather than hand-rolling any of that in Go.
 #

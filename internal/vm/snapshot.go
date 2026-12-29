@@ -248,7 +248,7 @@ func (m *Manager) Restore(ctx context.Context, snapshotID string) (*VM, error) {
 	rb.add(func() { _ = os.Remove(vsockPath) })
 	logPhase(id, t0, "snapshot-loaded") // vCPUs resumed from frozen state, not booted
 
-	if err := waitCelldHealthy(ctx, vsockPath); err != nil {
+	if err := waitVMDaemonHealthy(ctx, vsockPath); err != nil {
 		return nil, fmt.Errorf("restored guest did not become healthy: %w", err)
 	}
 	logPhase(id, t0, "guest-healthy")

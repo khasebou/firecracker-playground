@@ -12,16 +12,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/khasebou/firecracker-playground/internal/celldproto"
+	"github.com/khasebou/firecracker-playground/internal/vmdaemonproto"
 )
 
-// crunBin/crunRoot/cellsDir are where celld keeps crun's own state and
-// each cell's OCI bundle. Both live under /run (a tmpfs mounted in
+// crunBin/crunRoot/containersDir are where vmdaemon keeps crun's own state and
+// each container's OCI bundle. Both live under /run (a tmpfs mounted in
 // serve() - see server.go) since nothing here needs to survive a reboot.
 const (
-	crunBin  = "/bin/crun"
-	crunRoot = "/run/celld/crun"
-	cellsDir = "/run/celld/cells"
+	crunBin       = "/bin/crun"
+	crunRoot      = "/run/vmdaemon/crun"
+	containersDir = "/run/vmdaemon/containers"
 
 	defaultMemoryMaxBytes = 64 * 1024 * 1024 // 64MiB
 	defaultPidsMax        = 32
@@ -30,10 +30,10 @@ const (
 var errContainerNotFound = errors.New("container not found")
 var errContainerExists = errors.New("container already exists")
 
-// container is celld's record of one running cell. pid is crun's own
+// container is vmdaemon's record of one running container. pid is crun's own
 // "run" process, not the workload's pid inside the container - crun run
 // blocks for the container's whole lifetime and exits when it does, so
-// tracking crun's pid is equivalent to tracking the cell itself, and
+// tracking crun's pid is equivalent to tracking the container itself, and
 // it's what reaper.go needs to know which *container to mark exited.
 type container struct {
 	id        string
@@ -70,33 +70,33 @@ func (s *sandboxManager) Get(id string) (*container, bool) {
 	return c, ok
 }
 
-// Start mounts the cell's workload device read-only, writes an OCI bundle
+// Start mounts the container's workload device read-only, writes an OCI bundle
 // for it (see ocibundle.go), and execs crun as the tracked child - see
 // reaper.go for why this is the *only* thing that calls wait() on it.
 // crun itself handles namespaces, cgroup placement, pivot_root, and the
-// seccomp profile; celld's job here is just plumbing the bundle together.
-func (s *sandboxManager) Start(spec celldproto.ContainerSpec) (celldproto.ContainerInfo, error) {
+// seccomp profile; vmdaemon's job here is just plumbing the bundle together.
+func (s *sandboxManager) Start(spec vmdaemonproto.ContainerSpec) (vmdaemonproto.ContainerInfo, error) {
 	if spec.ID == "" {
 		spec.ID = newContainerID()
 	}
 	if len(spec.Cmd) == 0 {
-		return celldproto.ContainerInfo{}, errors.New("cmd is required")
+		return vmdaemonproto.ContainerInfo{}, errors.New("cmd is required")
 	}
 	if spec.Device == "" {
-		return celldproto.ContainerInfo{}, errors.New("device is required")
+		return vmdaemonproto.ContainerInfo{}, errors.New("device is required")
 	}
 
 	s.mu.Lock()
 	if _, exists := s.containers[spec.ID]; exists {
 		s.mu.Unlock()
-		return celldproto.ContainerInfo{}, errContainerExists
+		return vmdaemonproto.ContainerInfo{}, errContainerExists
 	}
 	s.mu.Unlock()
 
-	bundleDir := filepath.Join(cellsDir, spec.ID)
+	bundleDir := filepath.Join(containersDir, spec.ID)
 	rootfsDir := filepath.Join(bundleDir, "rootfs")
 	if err := os.MkdirAll(rootfsDir, 0o755); err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("create bundle dir: %w", err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("create bundle dir: %w", err)
 	}
 	ok := false
 	defer func() {
@@ -106,7 +106,7 @@ func (s *sandboxManager) Start(spec celldproto.ContainerSpec) (celldproto.Contai
 	}()
 
 	if err := syscall.Mount(spec.Device, rootfsDir, "ext4", syscall.MS_RDONLY, ""); err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("mount %s: %w", spec.Device, err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("mount %s: %w", spec.Device, err)
 	}
 	defer func() {
 		if !ok {
@@ -115,7 +115,7 @@ func (s *sandboxManager) Start(spec celldproto.ContainerSpec) (celldproto.Contai
 	}()
 
 	if err := buildBundle(bundleDir, rootfsDir, spec); err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("write OCI bundle: %w", err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("write OCI bundle: %w", err)
 	}
 
 	logs := newLogBuffer(64 * 1024)
@@ -126,7 +126,7 @@ func (s *sandboxManager) Start(spec celldproto.ContainerSpec) (celldproto.Contai
 	c := &container{id: spec.ID, bundleDir: bundleDir, rootfsDir: rootfsDir, logs: logs, done: make(chan struct{})}
 
 	if err := cmd.Start(); err != nil {
-		return celldproto.ContainerInfo{}, fmt.Errorf("start crun: %w", err)
+		return vmdaemonproto.ContainerInfo{}, fmt.Errorf("start crun: %w", err)
 	}
 	c.pid = cmd.Process.Pid
 	trackPid(c.pid, c) // before any possible exit - see reaper.go
@@ -136,10 +136,10 @@ func (s *sandboxManager) Start(spec celldproto.ContainerSpec) (celldproto.Contai
 	s.mu.Unlock()
 
 	ok = true
-	return celldproto.ContainerInfo{ID: spec.ID, Pid: c.pid}, nil
+	return vmdaemonproto.ContainerInfo{ID: spec.ID, Pid: c.pid}, nil
 }
 
-// Stop asks crun to kill the actual container process (not celld's
+// Stop asks crun to kill the actual container process (not vmdaemon's
 // tracked crun-run pid directly - crun run's own foreground loop needs to
 // observe the container exit to do its normal cleanup), waits briefly for
 // the reaper to mark it exited, then force-deletes crun's state and tears

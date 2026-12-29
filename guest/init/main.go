@@ -1,7 +1,7 @@
 // Tiny PID 1 for the guest rootfs. No shell, no busybox: mounts the
 // filesystems a normal distro init would mount for you, then execs into
-// celld, replacing itself. celld takes over PID 1 from here (reaping
-// included - see guest/celld/reaper.go).
+// vmdaemon, replacing itself. vmdaemon takes over PID 1 from here (reaping
+// included - see guest/vmdaemon/reaper.go).
 //
 // Networking is NOT configured here: the kernel was built with
 // CONFIG_IP_PNP=y, so it parses the "ip=" boot argument and brings up eth0
@@ -34,6 +34,6 @@ func main() {
 		log.Printf("init: kernel uptime at init start = %ss", strings.Fields(string(uptime))[0])
 	}
 
-	err := syscall.Exec("/bin/celld", []string{"/bin/celld"}, []string{})
-	log.Fatalf("exec /bin/celld: %v", err)
+	err := syscall.Exec("/bin/vmdaemon", []string{"/bin/vmdaemon"}, []string{})
+	log.Fatalf("exec /bin/vmdaemon: %v", err)
 }

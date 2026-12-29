@@ -13,7 +13,7 @@ It is a learning project, **not** something to run untrusted code on.
 | `internal/vm` | Firecracker API client, VM lifecycle, vsock, snapshots |
 | `internal/networkd` | Tap, veth and firewall setup |
 | `guest/init` | A tiny first process for the guest |
-| `guest/celld` | Guest agent: a vsock API that runs containers with [crun](https://github.com/containers/crun) |
+| `guest/vmdaemon` | Guest agent: a vsock API that runs containers with [crun](https://github.com/containers/crun) |
 | `guest/echo` | Sample workload |
 
 ## Requirements

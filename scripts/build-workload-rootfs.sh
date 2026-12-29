@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds workload-facing images: the empty placeholder every unused
 # workload drive slot points at, and the sample "echo" workload rootfs
-# (the old guest/echo server, now something celld starts on demand rather
+# (the old guest/echo server, now something vmdaemon starts on demand rather
 # than the one fixed thing the VM runs).
 #
 # Separate from build-rootfs.sh because these aren't part of what boots the
-# VM - they're catalog images celld mounts read-only into a container's
+# VM - they're catalog images vmdaemon mounts read-only into a container's
 # pivot_root once a workload is started.
 set -euo pipefail
 

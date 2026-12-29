@@ -28,8 +28,8 @@ func driveIDForSlot(i int) string {
 // (-> /dev/vdb, /dev/vdc, ...). There's no virtio-block "serial number" or
 // other identifier exposed to the guest the way NVMe has, so this
 // positional mapping - computed identically on the host when telling
-// celld which device to mount - is the only thing tying a slot index to a
-// guest device node. celld's /debug/blockdevices endpoint shows the
+// vmdaemon which device to mount - is the only thing tying a slot index to a
+// guest device node. vmdaemon's /debug/blockdevices endpoint shows the
 // mapping inside a running guest.
 func devicePathForSlot(i int) string {
 	return fmt.Sprintf("/dev/vd%c", 'b'+i)
