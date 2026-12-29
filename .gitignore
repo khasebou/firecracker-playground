@@ -1,0 +1,4 @@
+/assets/
+/bin/
+*.sock
+*.ext4
